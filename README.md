@@ -4,6 +4,10 @@
 that implements the device side of the JetKVM Cloud protocol. It keeps all
 JetKVM-specific behavior outside the OneKVM Cloud Provider ABI and Core.
 
+The repository and executable keep the `jetkvm-cloud` name. The runtime
+extension ID is `cloud-jetkvm`, so the OpenEmbedded/IPK package is named
+`onekvm-extension-cloud-jetkvm` to satisfy the extension package namespace.
+
 Phase 1 supports:
 
 - official `https://api.jetkvm.com` / `https://app.jetkvm.com` endpoints and
@@ -62,7 +66,8 @@ node --check web/page.js
 ```
 
 Deployable IPKs must be built through `onekvm-distro` and its kas/OpenEmbedded
-entrypoint. A host `go build` is not a device deployment artifact.
+entrypoint. Build the OE target `onekvm-extension-cloud-jetkvm`; a host
+`go build` is not a device deployment artifact.
 
 ## License
 

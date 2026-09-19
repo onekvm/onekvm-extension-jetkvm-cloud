@@ -15,8 +15,8 @@ SRC_URI = "${ONEKVM_COMPONENT_GIT_URI};destsuffix=${GO_SRCURI_DESTSUFFIX}"
 SRCREV = "${ONEKVM_COMPONENT_SRCREV}"
 S = "${UNPACKDIR}/git"
 
-include onekvm-extension-jetkvm-cloud-go-mods.inc
-include onekvm-extension-jetkvm-cloud-licenses.inc
+include onekvm-extension-cloud-jetkvm-go-mods.inc
+include onekvm-extension-cloud-jetkvm-licenses.inc
 
 inherit go-mod go-mod-update-modules onekvm-extension
 
@@ -26,6 +26,7 @@ GO_LINKSHARED = ""
 GOWORK = "off"
 GOTOOLCHAIN = "local"
 GOMODCACHE = "${UNPACKDIR}/go/pkg/mod"
+GO_UPDATE_SOURCE = "${UNPACKDIR}/${@os.path.join(os.path.basename(d.getVar('S')), 'src', d.getVar('GO_IMPORT'))}"
 GO_EXTRA_LDFLAGS:append = " -X main.version=${PV}"
 export GOWORK
 export GOTOOLCHAIN
@@ -36,7 +37,11 @@ ONEKVM_EXTENSION_MANIFEST_TEMPLATE = "${S}/src/${GO_IMPORT}/manifest.json.in"
 RDEPENDS:${PN} += "onekvm-core (>= 0.1.0-r1)"
 
 do_configure() {
-    :
+    update_source=${GO_UPDATE_SOURCE}
+    if [ ! -d "$update_source" ]; then
+        install -d "$(dirname "$update_source")"
+        ln -snf ${S} "$update_source"
+    fi
 }
 
 do_compile() {
