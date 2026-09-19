@@ -4,7 +4,7 @@ HOMEPAGE = "https://github.com/onekvm/onekvm-extension-jetkvm-cloud"
 LICENSE = "GPL-2.0-only"
 LIC_FILES_CHKSUM = "file://src/${GO_IMPORT}/LICENSE;md5=ee88fdcfc60336e910039c32fc8c58eb"
 PV = "0.1.0"
-PR = "r0"
+PR = "r1"
 
 GO_IMPORT = "github.com/onekvm/onekvm-extension-jetkvm-cloud"
 GO_INSTALL = "${GO_IMPORT}/cmd/onekvm-extension-jetkvm-cloud"

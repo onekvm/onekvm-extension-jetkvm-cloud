@@ -33,7 +33,7 @@
     "icon": {"source": "lucide", "name": "cloud-cog"}
   },
   "routes": [
-    {"path": "callback", "backend": "unix", "socket": "provider.sock", "auth": "passthrough"}
+    {"path": "callback", "backend": "unix", "socket": "provider.sock", "auth": "public"}
   ],
   "methods": [
     {
