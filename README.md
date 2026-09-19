@@ -39,6 +39,8 @@ hides controls that OneKVM does not implement.
   to disable TLS validation.
 - The adoption callback sends `no-store`, `no-referrer`, CSP, and frame-denial
   headers. Tokens are never accepted on the command line or written to logs.
+- Its Unix socket is writable only by the extension owner and the
+  `onekvm-extension` group used by Core; it is not world-accessible.
 - OneKVM media and HID access still require the short-lived extension credential
   issued by Core and the manifest capabilities `video.encoded` and `hid`.
 

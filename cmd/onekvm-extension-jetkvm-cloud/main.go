@@ -71,7 +71,9 @@ func daemon() error {
 	if err != nil {
 		return fmt.Errorf("listen on callback socket: %w", err)
 	}
-	if err := os.Chmod(socketPath, 0o600); err != nil {
+	// The extension owns the socket, while Core reaches it through the shared
+	// onekvm-extension group added to the Core service.
+	if err := os.Chmod(socketPath, 0o660); err != nil {
 		listener.Close()
 		return fmt.Errorf("secure callback socket: %w", err)
 	}
