@@ -1,0 +1,90 @@
+{
+  "manifest_version": 1,
+  "id": "cloud-jetkvm",
+  "i18n": {
+    "default": {
+      "name": "JetKVM Cloud",
+      "description": "Connect this OneKVM device to JetKVM Cloud or a compatible self-hosted endpoint."
+    },
+    "zh": {
+      "name": "JetKVM Cloud",
+      "description": "将此 OneKVM 设备连接到 JetKVM Cloud 或兼容的自托管端点。"
+    },
+    "zh-TW": {
+      "name": "JetKVM Cloud",
+      "description": "將此 OneKVM 裝置連線到 JetKVM Cloud 或相容的自架端點。"
+    }
+  },
+  "version": "@VERSION@",
+  "api_version": 2,
+  "architecture": "@ARCH@",
+  "kind": "cloud-provider",
+  "author": "OneKVM",
+  "homepage": "https://github.com/onekvm/onekvm-extension-jetkvm-cloud",
+  "entrypoint": "bin/onekvm-extension-jetkvm-cloud",
+  "permissions": ["network"],
+  "capabilities": ["video.encoded", "hid"],
+  "default_enabled": false,
+  "icon": {"source": "lucide", "name": "cloud-cog"},
+  "page": {
+    "title": "JetKVM Cloud",
+    "renderer": "vue",
+    "entrypoint": "web/page.js",
+    "icon": {"source": "lucide", "name": "cloud-cog"}
+  },
+  "routes": [
+    {"path": "callback", "backend": "unix", "socket": "provider.sock", "auth": "passthrough"}
+  ],
+  "methods": [
+    {
+      "name": "status",
+      "command": ["bin/onekvm-extension-jetkvm-cloud", "command", "status"],
+      "timeout_seconds": 5
+    },
+    {
+      "name": "begin_adoption",
+      "command": ["bin/onekvm-extension-jetkvm-cloud", "command", "begin-adoption"],
+      "args": [{"name": "origin", "type": "string", "required": true}],
+      "timeout_seconds": 5
+    },
+    {
+      "name": "disconnect",
+      "command": ["bin/onekvm-extension-jetkvm-cloud", "command", "disconnect"],
+      "timeout_seconds": 15
+    }
+  ],
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["service_enabled", "endpoint_mode", "custom_api_url", "custom_app_url"],
+    "properties": {
+      "service_enabled": {
+        "type": "boolean", "title": "JetKVM Cloud", "default": true,
+        "i18n": {"default": "JetKVM Cloud", "zh": "JetKVM Cloud", "zh-TW": "JetKVM Cloud"}
+      },
+      "endpoint_mode": {
+        "type": "string", "title": "Cloud endpoint", "default": "official", "enum": ["official", "custom"],
+        "i18n": {"default": "Cloud endpoint", "zh": "云端点", "zh-TW": "雲端點"}
+      },
+      "custom_api_url": {
+        "type": "string", "title": "Custom API URL", "default": "", "maxLength": 512,
+        "enabled_when": {"field": "endpoint_mode", "equals": "custom"},
+        "required_when": {"field": "endpoint_mode", "equals": "custom"},
+        "i18n": {"default": "Custom API URL", "zh": "自定义 API URL", "zh-TW": "自訂 API URL"}
+      },
+      "custom_app_url": {
+        "type": "string", "title": "Custom app URL", "default": "", "maxLength": 512,
+        "enabled_when": {"field": "endpoint_mode", "equals": "custom"},
+        "required_when": {"field": "endpoint_mode", "equals": "custom"},
+        "i18n": {"default": "Custom app URL", "zh": "自定义 App URL", "zh-TW": "自訂 App URL"}
+      }
+    }
+  },
+  "memory_budget": "24M",
+  "resource_limits": {"memory_max": "96M", "cpu_quota": "70%", "tasks_max": 96, "limit_nofile": 256},
+  "healthcheck": {
+    "type": "exec",
+    "command": ["bin/onekvm-extension-jetkvm-cloud", "--health"],
+    "timeout_seconds": 5
+  }
+}
