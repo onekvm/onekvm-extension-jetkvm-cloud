@@ -80,6 +80,7 @@
       }
     }
   },
+  "secret_fields": [],
   "memory_budget": "24M",
   "resource_limits": {"memory_max": "96M", "cpu_quota": "70%", "tasks_max": 96, "limit_nofile": 256},
   "healthcheck": {
