@@ -13,7 +13,6 @@ ONEKVM_COMPONENT_GIT_URI ??= "git://github.com/onekvm/onekvm-extension-jetkvm-cl
 ONEKVM_COMPONENT_SRCREV ??= ""
 SRC_URI = "${ONEKVM_COMPONENT_GIT_URI};destsuffix=${GO_SRCURI_DESTSUFFIX}"
 SRCREV = "${ONEKVM_COMPONENT_SRCREV}"
-S = "${UNPACKDIR}/git"
 
 include onekvm-extension-cloud-jetkvm-go-mods.inc
 include onekvm-extension-cloud-jetkvm-licenses.inc
