@@ -13,6 +13,7 @@ type hidController interface {
 	Keypress(byte, bool) error
 	RelativeMouse(int8, int8, byte) error
 	AbsoluteMouse(uint16, uint16, byte) error
+	Wheel(int8) error
 	State() (byte, []byte)
 }
 
@@ -30,6 +31,7 @@ type rpcHandler struct {
 	version  string
 	hid      hidController
 	video    func() videoState
+	usb      func() string
 }
 
 type rpcRequest struct {
@@ -74,6 +76,15 @@ func (h *rpcHandler) call(method string, raw json.RawMessage) (any, *rpcError) {
 		return []string{}, nil
 	case "getVideoState":
 		return h.video(), nil
+	case "getUSBState":
+		if h.usb == nil {
+			return "not attached", nil
+		}
+		return h.usb(), nil
+	case "getSupportedVideoCodecs":
+		return []string{"h264"}, nil
+	case "getVideoCodecPreference":
+		return "h264", nil
 	case "getNetworkSettings":
 		hostname, _ := os.Hostname()
 		return map[string]string{"hostname": hostname}, nil
@@ -146,6 +157,18 @@ func (h *rpcHandler) call(method string, raw json.RawMessage) (any, *rpcError) {
 			return invalidParams()
 		}
 		if err := h.hid.RelativeMouse(int8(params.DX), int8(params.DY), byte(params.Buttons)); err != nil {
+			return internal(err)
+		}
+		return nil, nil
+	case "wheelReport":
+		var params struct {
+			WheelY int `json:"wheelY"`
+			WheelX int `json:"wheelX"`
+		}
+		if err := decodeParams(raw, &params); err != nil || params.WheelY < -128 || params.WheelY > 127 || params.WheelX < -128 || params.WheelX > 127 {
+			return invalidParams()
+		}
+		if err := h.hid.Wheel(int8(params.WheelY)); err != nil {
 			return internal(err)
 		}
 		return nil, nil

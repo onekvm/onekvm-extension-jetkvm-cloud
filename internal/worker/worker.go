@@ -7,9 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -30,6 +33,7 @@ type Worker struct {
 	Version  string
 	statusMu sync.Mutex
 	status   storage.Status
+	sessions atomic.Uint64
 }
 
 func (w *Worker) Run(ctx context.Context) error {
@@ -96,6 +100,7 @@ func (w *Worker) runConnection(ctx context.Context, credential storage.Credentia
 	if err != nil {
 		return fmt.Errorf("connect to cloud signaling: %w", err)
 	}
+	slog.Info("JetKVM Cloud signaling connected")
 	defer connection.CloseNow()
 	connection.SetReadLimit(1 << 20)
 	manager := newSessionManager(ctx)
@@ -165,56 +170,103 @@ func (w *Worker) readMessages(ctx context.Context, connection *websocket.Conn, w
 		}
 		var envelope signalEnvelope
 		if err := json.Unmarshal(data, &envelope); err != nil {
+			slog.Warn("ignored invalid JetKVM Cloud signaling envelope", "error", safeError(err), "message_bytes", len(data))
 			continue
 		}
 		switch envelope.Type {
 		case "offer":
 			var offer offerData
 			if err := json.Unmarshal(envelope.Data, &offer); err != nil {
+				slog.Warn("ignored invalid JetKVM Cloud offer envelope", "error", safeError(err), "message_bytes", len(envelope.Data))
 				continue
 			}
 			go w.acceptOffer(ctx, writer, manager, credential, offer, false)
 		case "new-ice-candidate":
 			var candidate webrtc.ICECandidateInit
-			if json.Unmarshal(envelope.Data, &candidate) == nil {
-				manager.AddCandidate(candidate)
+			if err := json.Unmarshal(envelope.Data, &candidate); err != nil {
+				slog.Warn("ignored invalid JetKVM Cloud ICE candidate envelope", "error", safeError(err), "message_bytes", len(envelope.Data))
+				continue
+			}
+			if err := manager.AddCandidate(candidate); err != nil {
+				slog.Warn("could not apply remote ICE candidate", "error", safeError(err))
 			}
 		case "":
 			var offer offerData
-			if json.Unmarshal(data, &offer) == nil && offer.SD != "" {
+			if err := json.Unmarshal(data, &offer); err == nil && offer.SD != "" {
 				go w.acceptOffer(ctx, writer, manager, credential, offer, true)
+			} else if err != nil {
+				slog.Warn("ignored invalid legacy JetKVM Cloud message", "error", safeError(err), "message_bytes", len(data))
 			}
 		}
 	}
 }
 
 func (w *Worker) acceptOffer(ctx context.Context, writer *wsWriter, manager *sessionManager, credential storage.Credential, offer offerData, legacy bool) {
-	if offer.SD == "" || offer.OIDCGoogle == "" {
+	sessionID := w.sessions.Add(1)
+	logger := slog.With("session_id", sessionID)
+	logger.Info("received JetKVM Cloud WebRTC offer",
+		"legacy", legacy,
+		"has_sdp", offer.SD != "",
+		"sdp_bytes", len(offer.SD),
+		"has_identity_token", offer.OIDCGoogle != "",
+		"identity_token_bytes", len(offer.OIDCGoogle),
+		"has_public_ip", net.ParseIP(offer.IP) != nil,
+		"ice_server_count", len(offer.ICEServers),
+	)
+	if err := validateOffer(offer); err != nil {
+		logger.Warn("rejected incomplete JetKVM Cloud offer", "error", err.Error())
+		if writeErr := writer.Write(ctx, map[string]string{"error": "incomplete WebRTC offer"}); writeErr != nil {
+			logger.Warn("could not send offer rejection", "error", safeError(writeErr))
+		}
 		return
 	}
+	logger.Info("verifying JetKVM Cloud session identity")
 	verifyCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	err := adoption.VerifyGoogleIdentity(verifyCtx, offer.OIDCGoogle, credential)
 	cancel()
 	if err != nil {
-		_ = writer.Write(ctx, map[string]string{"error": "cloud session identity verification failed"})
+		logger.Warn("JetKVM Cloud session identity verification failed", "error", safeError(err))
+		if writeErr := writer.Write(ctx, map[string]string{"error": "cloud session identity verification failed"}); writeErr != nil {
+			logger.Warn("could not send identity verification failure", "error", safeError(writeErr))
+		}
 		return
 	}
+	logger.Info("JetKVM Cloud session identity verified")
 	answer, err := manager.Replace(bridge.SessionOptions{
 		Context: ctx, ExtensionID: extensionID, DeviceID: w.DeviceID, Version: w.Version,
-		Offer: offer.SD, ICEServers: offer.ICEServers, PublicIP: offer.IP,
+		SessionID: sessionID, Offer: offer.SD, ICEServers: offer.ICEServers, PublicIP: offer.IP,
 		Signal: func(messageType string, data any) error {
 			return writer.Write(ctx, map[string]any{"type": messageType, "data": data})
 		},
 	})
 	if err != nil {
-		_ = writer.Write(ctx, map[string]string{"error": "could not create WebRTC session"})
+		logger.Warn("could not create JetKVM Cloud WebRTC session", "error", safeError(err))
+		if writeErr := writer.Write(ctx, map[string]string{"error": "could not create WebRTC session"}); writeErr != nil {
+			logger.Warn("could not send WebRTC session failure", "error", safeError(writeErr))
+		}
 		return
 	}
+	logger.Info("created JetKVM Cloud WebRTC answer", "answer_bytes", len(answer))
 	if legacy {
-		_ = writer.Write(ctx, map[string]string{"sd": answer})
+		err = writer.Write(ctx, map[string]string{"sd": answer})
 	} else {
-		_ = writer.Write(ctx, map[string]any{"type": "answer", "data": answer})
+		err = writer.Write(ctx, map[string]any{"type": "answer", "data": answer})
 	}
+	if err != nil {
+		logger.Warn("could not send JetKVM Cloud WebRTC answer", "error", safeError(err))
+		return
+	}
+	logger.Info("sent JetKVM Cloud WebRTC answer")
+}
+
+func validateOffer(offer offerData) error {
+	if offer.SD == "" {
+		return errors.New("missing session description")
+	}
+	if offer.OIDCGoogle == "" {
+		return errors.New("missing identity token")
+	}
+	return nil
 }
 
 type wsWriter struct {
@@ -247,7 +299,7 @@ type sessionManager struct {
 	ctx     context.Context
 	mu      sync.Mutex
 	offerMu sync.Mutex
-	current *bridge.Session
+	current bridge.CloudSession
 	pending []webrtc.ICECandidateInit
 }
 
@@ -272,21 +324,24 @@ func (m *sessionManager) Replace(options bridge.SessionOptions) (string, error) 
 		previous.Close()
 	}
 	for _, candidate := range pending {
-		_ = session.AddICECandidate(candidate)
+		if err := session.AddICECandidate(candidate); err != nil {
+			slog.Warn("could not apply queued remote ICE candidate", "session_id", options.SessionID, "error", safeError(err))
+		}
 	}
 	return answer, nil
 }
 
-func (m *sessionManager) AddCandidate(candidate webrtc.ICECandidateInit) {
+func (m *sessionManager) AddCandidate(candidate webrtc.ICECandidateInit) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.current == nil {
 		if len(m.pending) < 64 {
 			m.pending = append(m.pending, candidate)
+			return nil
 		}
-		return
+		return errors.New("too many queued remote ICE candidates")
 	}
-	_ = m.current.AddICECandidate(candidate)
+	return m.current.AddICECandidate(candidate)
 }
 
 func (m *sessionManager) Close() {
