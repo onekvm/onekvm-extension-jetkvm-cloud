@@ -2,7 +2,9 @@
 
 `onekvm-extension-jetkvm-cloud` is an independent OneKVM cloud-provider plugin
 that implements the device side of the JetKVM Cloud protocol. It keeps all
-JetKVM-specific behavior outside the OneKVM Cloud Provider ABI and Core.
+JetKVM-specific behavior outside the OneKVM Cloud Provider ABI and Core. The
+generic PeerConnection, RTP/SRTP, and encoded-ring integration are provided by
+Core's extension media API and contain no JetKVM-specific behavior.
 
 The repository and executable keep the `jetkvm-cloud` name. The runtime
 extension ID is `cloud-jetkvm`, so the OpenEmbedded/IPK package is named
@@ -14,14 +16,34 @@ Phase 1 supports:
   compatible custom HTTPS API/App origins;
 - Google OIDC device adoption through a short-lived, single-use callback;
 - a resident authenticated signaling WebSocket;
-- H.264 video from the OneKVM encoded-media socket through WebRTC;
-- keyboard, absolute mouse, and relative mouse input through JetKVM HID RPC;
-- the minimum JetKVM JSON-RPC surface needed by the cloud device page.
+- H.264 WebRTC through Core's `video.webrtc` extension media endpoint, reusing
+  Core's encoded AU ring and SRTP/CryptoDMA path; the plugin's Pion +
+  `shm-ring-v1` implementation remains as a compatibility fallback for older
+  Core versions;
+- keyboard, absolute mouse, relative mouse, and vertical wheel input through
+  JetKVM HID RPC;
+- live USB gadget state from Linux UDC (`getUSBState` and `usbState` events);
+- the H.264 codec queries and other minimum JetKVM JSON-RPC methods needed by
+  the cloud device page.
 
 Terminal, serial, audio, virtual media, firmware management, and JetKVM device
 settings are intentionally not exposed in this milestone. Unsupported JSON-RPC
 methods return `-32601`, and the capability list remains empty so the JetKVM UI
 hides controls that OneKVM does not implement.
+
+The current device-page compatibility surface is:
+
+| Area | Implemented methods/events |
+| --- | --- |
+| Identity | `ping`, `getDeviceID`, `getLocalVersion` |
+| Video | `getVideoState`, `videoInputState`, `getSupportedVideoCodecs`, `getVideoCodecPreference` |
+| HID | `keyboardReport`, `keypressReport`, `absMouseReport`, `relMouseReport`, `wheelReport`, `getKeyboardLedState`, `getKeyDownState` |
+| USB | `getUSBState`, `usbState` |
+| Basic UI | `getDeviceCapabilities`, `getNetworkSettings` (hostname) |
+
+Power control, network mutation, OTA, factory reset, SSH/TLS settings, virtual
+media, serial, and terminal RPCs are deliberately rejected instead of reporting
+false success.
 
 ## Security model
 
@@ -42,7 +64,11 @@ hides controls that OneKVM does not implement.
 - Its Unix socket is writable only by the extension owner and the
   `onekvm-extension` group used by Core; it is not world-accessible.
 - OneKVM media and HID access still require the short-lived extension credential
-  issued by Core and the manifest capabilities `video.encoded` and `hid`.
+  issued by Core and the manifest capabilities `video.webrtc` and `hid`.
+  `video.encoded` is retained only for the old-Core compatibility path.
+- The sandbox grants `AF_NETLINK` through the unprivileged `network-info`
+  permission for the Pion compatibility path; the plugin does not receive
+  `CAP_NET_ADMIN`, `CAP_NET_RAW`, or `/dev/net/tun`.
 
 ## Compatibility reference
 
