@@ -22,15 +22,15 @@
   "author": "OneKVM",
   "homepage": "https://github.com/onekvm/onekvm-extension-jetkvm-cloud",
   "entrypoint": "bin/onekvm-extension-jetkvm-cloud",
-  "permissions": ["network"],
-  "capabilities": ["video.encoded", "hid"],
+  "permissions": ["network", "network-info"],
+  "capabilities": ["video.webrtc", "video.encoded", "hid"],
   "default_enabled": false,
-  "icon": {"source": "lucide", "name": "cloud-cog"},
+  "icon": {"source": "custom", "path": "web/logo.svg"},
   "page": {
     "title": "JetKVM Cloud",
     "renderer": "vue",
     "entrypoint": "web/page.js",
-    "icon": {"source": "lucide", "name": "cloud-cog"}
+    "icon": {"source": "custom", "path": "web/logo.svg"}
   },
   "routes": [
     {"path": "callback", "backend": "unix", "socket": "provider.sock", "auth": "public"}

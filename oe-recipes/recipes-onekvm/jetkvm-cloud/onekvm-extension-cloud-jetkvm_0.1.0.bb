@@ -19,6 +19,14 @@ include onekvm-extension-cloud-jetkvm-licenses.inc
 
 inherit go-mod go-mod-update-modules onekvm-extension
 
+python __anonymous() {
+    references = (d.getVar("LIC_FILES_CHKSUM") or "").split()
+    cache = d.getVar("GOMODCACHE")
+    d.setVar("LIC_FILES_CHKSUM", " ".join(
+        reference.replace("file://pkg/mod/", "file://" + cache + "/", 1)
+        for reference in references))
+}
+
 CGO_ENABLED = "0"
 GOBUILDFLAGS:remove = "-buildmode=pie"
 GO_LINKSHARED = ""
