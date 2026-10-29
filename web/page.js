@@ -12,7 +12,7 @@
       save: '儲存設定', saved: 'JetKVM Cloud 設定已儲存。', adoption: '裝置認領',
       adoptionHint: '認領會離開 OneKVM 並前往 JetKVM 的 Google 登入頁。一次性回呼只在 10 分鐘內有效。',
       adopt: '使用 JetKVM 帳號認領', openCloud: '開啟 JetKVM Cloud', disconnect: '解除認領',
-      disconnectTitle: '解除 JetKVM Cloud 認領？', disconnectBody: '裝置會從目前的 JetKVM Cloud 帳號移除，並刪除本機 cloud token。', confirm: '解除認領', cancel: '取消',
+      disconnectTitle: '解除 JetKVM Cloud 認領？', disconnectBody: '裝置將從目前的 JetKVM Cloud 帳號移除。', confirm: '解除認領', cancel: '取消',
       disconnected: '已解除 JetKVM Cloud 認領。', invalidEndpoint: '請輸入有效的 HTTPS API 與 App origin。',
     },
     zh: {
@@ -24,7 +24,7 @@
       save: '保存设置', saved: 'JetKVM Cloud 设置已保存。', adoption: '设备认领',
       adoptionHint: '认领会离开 OneKVM 并前往 JetKVM 的 Google 登录页。一次性回调只在 10 分钟内有效。',
       adopt: '使用 JetKVM 账号认领', openCloud: '打开 JetKVM Cloud', disconnect: '解除认领',
-      disconnectTitle: '解除 JetKVM Cloud 认领？', disconnectBody: '设备会从当前 JetKVM Cloud 账号移除，并删除本地 cloud token。', confirm: '解除认领', cancel: '取消',
+      disconnectTitle: '解除 JetKVM Cloud 认领？', disconnectBody: '设备将从当前 JetKVM Cloud 账号移除。', confirm: '解除认领', cancel: '取消',
       disconnected: '已解除 JetKVM Cloud 认领。', invalidEndpoint: '请输入有效的 HTTPS API 与 App origin。',
     },
     en: {
@@ -36,7 +36,7 @@
       save: 'Save settings', saved: 'JetKVM Cloud settings saved.', adoption: 'Device adoption',
       adoptionHint: 'Adoption leaves OneKVM for JetKVM’s Google sign-in. The one-time callback remains valid for 10 minutes.',
       adopt: 'Adopt with JetKVM account', openCloud: 'Open JetKVM Cloud', disconnect: 'Disconnect',
-      disconnectTitle: 'Disconnect JetKVM Cloud?', disconnectBody: 'The device will be removed from the current JetKVM Cloud account and its local cloud token will be deleted.', confirm: 'Disconnect', cancel: 'Cancel',
+      disconnectTitle: 'Disconnect JetKVM Cloud?', disconnectBody: 'The device will be removed from the current JetKVM Cloud account.', confirm: 'Disconnect', cancel: 'Cancel',
       disconnected: 'JetKVM Cloud was disconnected.', invalidEndpoint: 'Enter valid HTTPS API and app origins.',
     },
   })
