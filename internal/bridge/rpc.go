@@ -32,6 +32,7 @@ type rpcHandler struct {
 	hid      hidController
 	video    func() videoState
 	usb      func() string
+	codec    func() string
 }
 
 type rpcRequest struct {
@@ -82,8 +83,13 @@ func (h *rpcHandler) call(method string, raw json.RawMessage) (any, *rpcError) {
 		}
 		return h.usb(), nil
 	case "getSupportedVideoCodecs":
-		return []string{"h264"}, nil
+		return []string{"h264", "h265"}, nil
 	case "getVideoCodecPreference":
+		if h.codec != nil {
+			if codec := h.codec(); codec == "h264" || codec == "h265" {
+				return codec, nil
+			}
+		}
 		return "h264", nil
 	case "getNetworkSettings":
 		hostname, _ := os.Hostname()

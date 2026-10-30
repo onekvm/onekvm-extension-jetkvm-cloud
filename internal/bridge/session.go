@@ -32,6 +32,7 @@ type SessionOptions struct {
 	Offer       string
 	ICEServers  []string
 	PublicIP    string
+	VideoCodec  string
 	Signal      func(string, any) error
 }
 
@@ -55,12 +56,19 @@ type Session struct {
 	hidMu      sync.Mutex
 	videoMu    sync.RWMutex
 	video      videoState
+	videoCodec string
 	logger     *slog.Logger
 	localICE   atomic.Uint64
 	remoteICE  atomic.Uint64
 }
 
 func NewSession(options SessionOptions) (CloudSession, string, error) {
+	codec, err := sessionVideoCodec(options)
+	if err != nil {
+		return nil, "", err
+	}
+	options.VideoCodec = codec
+	slog.With("session_id", options.SessionID).Info("selected JetKVM video codec", "codec", codec)
 	session, answer, err := newCoreWebRTCSession(options)
 	if err == nil {
 		slog.With("session_id", options.SessionID).Info("connected to OneKVM Core WebRTC transport")
@@ -141,29 +149,31 @@ func newPionSession(options SessionOptions) (*Session, string, error) {
 		hid.Close()
 		return nil, "", errors.New("create WebRTC peer connection")
 	}
-	var track *webrtc.TrackLocalStaticSample
-	var sender *webrtc.RTPSender
-	if offerMedia.hasH264 {
-		track, err = webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264}, "video", "kvm")
-		if err != nil {
-			pc.Close()
-			hid.Close()
-			return nil, "", err
-		}
-		sender, err = pc.AddTrack(track)
-		if err != nil {
-			pc.Close()
-			hid.Close()
-			return nil, "", err
-		}
-	} else {
-		logger.Warn("remote WebRTC offer does not support the OneKVM video codec", "video_codec", "h264")
+	mime, err := videoTrackMIME(options.VideoCodec)
+	if err != nil || !offerSupports(offerMedia, options.VideoCodec) {
+		pc.Close()
+		hid.Close()
+		return nil, "", errors.New("remote WebRTC offer does not support the active video codec")
+	}
+	track, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: mime}, "video", "kvm")
+	if err != nil {
+		pc.Close()
+		hid.Close()
+		return nil, "", err
+	}
+	sender, err := pc.AddTrack(track)
+	if err != nil {
+		pc.Close()
+		hid.Close()
+		return nil, "", err
 	}
 	ctx, cancel := context.WithCancel(options.Context)
+	codec := options.VideoCodec
 	session := &Session{
 		ctx: ctx, cancel: cancel, pc: pc, track: track, hid: hid,
-		video:  videoState{Ready: false, Streaming: 0, Error: "no_signal"},
-		logger: logger,
+		video:      videoState{Ready: false, Streaming: 0, Error: "no_signal"},
+		videoCodec: codec,
+		logger:     logger,
 	}
 	session.rpc = rpcHandler{
 		deviceID: options.DeviceID,
@@ -171,6 +181,7 @@ func newPionSession(options SessionOptions) (*Session, string, error) {
 		hid:      hid,
 		video:    session.VideoState,
 		usb:      session.USBState,
+		codec:    func() string { return codec },
 	}
 	if sender != nil {
 		go drainRTCP(ctx, sender)
@@ -317,7 +328,7 @@ func (s *Session) onDataChannel(channel *webrtc.DataChannel) {
 
 func (s *Session) runMedia(extensionID string) {
 	s.logger.Info("connecting to OneKVM media stream")
-	connection, err := openMedia(extensionID)
+	connection, err := openMedia(extensionID, s.videoCodec)
 	if err != nil {
 		s.logger.Warn("could not connect to OneKVM media stream", "error", diagnosticError(err))
 		s.setVideoError("no_signal")
@@ -452,6 +463,75 @@ type offerMediaSummary struct {
 	dataSections  int
 	hasH264       bool
 	hasH265       bool
+}
+
+func sessionVideoCodec(options SessionOptions) (string, error) {
+	offerBytes, err := base64.StdEncoding.DecodeString(options.Offer)
+	if err != nil {
+		return "", errors.New("decode WebRTC offer")
+	}
+	var offer webrtc.SessionDescription
+	if err := json.Unmarshal(offerBytes, &offer); err != nil || offer.Type != webrtc.SDPTypeOffer {
+		return "", errors.New("invalid WebRTC offer")
+	}
+	media, err := summarizeOfferMedia(&offer)
+	if err != nil {
+		return "", errors.New("invalid WebRTC offer media")
+	}
+	active, err := probeVideoCodec(options.ExtensionID)
+	if err != nil {
+		slog.With("session_id", options.SessionID).Warn(
+			"could not read the active OneKVM video codec",
+			"error", diagnosticError(err),
+		)
+		active = ""
+	}
+	return chooseVideoCodec(active, media)
+}
+
+func chooseVideoCodec(active string, media offerMediaSummary) (string, error) {
+	switch active {
+	case "h265":
+		if media.hasH265 {
+			return "h265", nil
+		}
+		return "", errors.New("remote WebRTC offer does not support H.265")
+	case "h264":
+		if media.hasH264 {
+			return "h264", nil
+		}
+		return "", errors.New("remote WebRTC offer does not support H.264")
+	default:
+		if media.hasH264 {
+			return "h264", nil
+		}
+		if media.hasH265 {
+			return "h265", nil
+		}
+		return "", errors.New("remote WebRTC offer does not support H.264 or H.265")
+	}
+}
+
+func offerSupports(media offerMediaSummary, codec string) bool {
+	switch codec {
+	case "h265":
+		return media.hasH265
+	case "h264":
+		return media.hasH264
+	default:
+		return false
+	}
+}
+
+func videoTrackMIME(codec string) (string, error) {
+	switch codec {
+	case "h264":
+		return webrtc.MimeTypeH264, nil
+	case "h265":
+		return webrtc.MimeTypeH265, nil
+	default:
+		return "", errors.New("unsupported video codec")
+	}
 }
 
 func summarizeOfferMedia(offer *webrtc.SessionDescription) (offerMediaSummary, error) {

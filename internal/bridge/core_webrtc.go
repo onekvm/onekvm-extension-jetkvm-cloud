@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -73,6 +74,7 @@ type coreServerMessage struct {
 	IsString bool       `json:"is_string"`
 	Data     string     `json:"data"`
 	State    videoState `json:"state"`
+	Error    string     `json:"error"`
 }
 
 func newCoreWebRTCSession(options SessionOptions) (*coreWebRTCSession, string, error) {
@@ -88,8 +90,8 @@ func newCoreWebRTCSession(options SessionOptions) (*coreWebRTCSession, string, e
 	if err != nil {
 		return nil, "", errors.New("invalid WebRTC offer media")
 	}
-	if !media.hasH264 {
-		return nil, "", errors.New("remote WebRTC offer does not support H.264")
+	if !offerSupports(media, options.VideoCodec) {
+		return nil, "", errors.New("remote WebRTC offer does not support the active video codec")
 	}
 	hid, err := NewHIDClient(options.ExtensionID)
 	if err != nil {
@@ -110,7 +112,7 @@ func newCoreWebRTCSession(options SessionOptions) (*coreWebRTCSession, string, e
 		SDP:        offer.SDP,
 		ICEServers: options.ICEServers,
 		PublicIP:   publicIP,
-		VideoCodec: "h264",
+		VideoCodec: options.VideoCodec,
 		Audio:      false,
 	}); err != nil {
 		client.close()
@@ -128,7 +130,11 @@ func newCoreWebRTCSession(options SessionOptions) (*coreWebRTCSession, string, e
 	if message.Type != "answer" || message.Version != 1 || message.SDP == "" {
 		client.close()
 		hid.Close()
-		return nil, "", errors.New("Core rejected WebRTC request")
+		reason := message.Error
+		if reason == "" {
+			reason = message.Type
+		}
+		return nil, "", fmt.Errorf("Core rejected WebRTC request: %s", reason)
 	}
 	answerBytes, err := json.Marshal(webrtc.SessionDescription{
 		Type: webrtc.SDPTypeAnswer,
@@ -145,12 +151,14 @@ func newCoreWebRTCSession(options SessionOptions) (*coreWebRTCSession, string, e
 		logger: slog.With("session_id", options.SessionID),
 		video:  videoState{Ready: false, Streaming: 0, Error: "no_signal"},
 	}
+	codec := options.VideoCodec
 	session.rpc = rpcHandler{
 		deviceID: options.DeviceID,
 		version:  options.Version,
 		hid:      hid,
 		video:    session.VideoState,
 		usb:      session.USBState,
+		codec:    func() string { return codec },
 	}
 	go session.readLoop()
 	return session, base64.StdEncoding.EncodeToString(answerBytes), nil

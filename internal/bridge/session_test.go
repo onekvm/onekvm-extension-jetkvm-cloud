@@ -36,6 +36,87 @@ func TestDiagnosticChannelLabelRedactsUnknownLabels(t *testing.T) {
 	}
 }
 
+func TestChooseVideoCodec(t *testing.T) {
+	t.Parallel()
+	both := offerMediaSummary{hasH264: true, hasH265: true}
+	only264 := offerMediaSummary{hasH264: true}
+	only265 := offerMediaSummary{hasH265: true}
+	cases := []struct {
+		active string
+		media  offerMediaSummary
+		want   string
+	}{
+		{active: "h265", media: both, want: "h265"},
+		{active: "h264", media: both, want: "h264"},
+		{active: "", media: both, want: "h264"},
+		{active: "", media: only265, want: "h265"},
+		{active: "h264", media: only264, want: "h264"},
+	}
+	for _, tc := range cases {
+		got, err := chooseVideoCodec(tc.active, tc.media)
+		if err != nil || got != tc.want {
+			t.Fatalf("chooseVideoCodec(%q) = %q, %v; want %q", tc.active, got, err, tc.want)
+		}
+	}
+	if _, err := chooseVideoCodec("h265", only264); err == nil {
+		t.Fatal("H.265 encoder was accepted by an H.264-only offer")
+	}
+	if _, err := chooseVideoCodec("h264", only265); err == nil {
+		t.Fatal("H.264 encoder was accepted by an H.265-only offer")
+	}
+}
+
+func TestH265TrackAnswersADualCodecOffer(t *testing.T) {
+	t.Parallel()
+	offerPC, err := webrtc.NewPeerConnection(webrtc.Configuration{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer offerPC.Close()
+	if _, err := offerPC.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo, webrtc.RTPTransceiverInit{
+		Direction: webrtc.RTPTransceiverDirectionRecvonly,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	offer, err := offerPC.CreateOffer(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary, err := summarizeOfferMedia(&offer)
+	if err != nil || !summary.hasH264 || !summary.hasH265 {
+		t.Fatalf("default offer summary = %#v, %v", summary, err)
+	}
+	mediaEngine := &webrtc.MediaEngine{}
+	if err := mediaEngine.RegisterDefaultCodecs(); err != nil {
+		t.Fatal(err)
+	}
+	answerPC, err := webrtc.NewAPI(webrtc.WithMediaEngine(mediaEngine)).NewPeerConnection(webrtc.Configuration{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer answerPC.Close()
+	track, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH265}, "video", "kvm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := answerPC.AddTrack(track); err != nil {
+		t.Fatal(err)
+	}
+	if err := answerPC.SetRemoteDescription(offer); err != nil {
+		t.Fatal(err)
+	}
+	answer, err := answerPC.CreateAnswer(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(answer.SDP, "H265/90000") {
+		t.Fatalf("H.265 answer did not advertise H265:\n%s", answer.SDP)
+	}
+	if track.Codec().MimeType != webrtc.MimeTypeH265 {
+		t.Fatalf("track codec = %s", track.Codec().MimeType)
+	}
+}
+
 func TestSummarizeOfferMedia(t *testing.T) {
 	t.Parallel()
 	offer := webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: strings.Join([]string{

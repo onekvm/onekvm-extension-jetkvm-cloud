@@ -55,7 +55,7 @@ func TestRPCUSBWheelAndCodecQueries(t *testing.T) {
 
 	for request, want := range map[string]string{
 		`{"jsonrpc":"2.0","id":1,"method":"getUSBState","params":{}}`:             `"configured"`,
-		`{"jsonrpc":"2.0","id":2,"method":"getSupportedVideoCodecs","params":{}}`: `["h264"]`,
+		`{"jsonrpc":"2.0","id":2,"method":"getSupportedVideoCodecs","params":{}}`: `["h264","h265"]`,
 		`{"jsonrpc":"2.0","id":3,"method":"getVideoCodecPreference","params":{}}`: `"h264"`,
 	} {
 		var response rpcResponse
@@ -78,5 +78,27 @@ func TestRPCUSBWheelAndCodecQueries(t *testing.T) {
 	}
 	if hid.wheel != -3 {
 		t.Fatalf("wheel report = %d, want -3", hid.wheel)
+	}
+}
+
+func TestRPCVideoCodecPreferenceFollowsTheSession(t *testing.T) {
+	t.Parallel()
+	handler := rpcHandler{
+		deviceID: "onekvm-test",
+		version:  "test",
+		hid:      &fakeHID{},
+		video:    func() videoState { return videoState{} },
+		codec:    func() string { return "h265" },
+	}
+	var response rpcResponse
+	if err := json.Unmarshal(handler.Handle([]byte(`{"jsonrpc":"2.0","id":3,"method":"getVideoCodecPreference","params":{}}`)), &response); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(response.Result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(encoded) != `"h265"` {
+		t.Fatalf("preference = %s", encoded)
 	}
 }

@@ -41,6 +41,7 @@ type mediaFrame struct {
 	Width    uint16
 	Height   uint16
 	Keyframe bool
+	Codec    byte
 	Payload  []byte
 	release  func()
 }
@@ -67,6 +68,7 @@ type mediaStream struct {
 	connectionFD       int
 	legacyReader       *bufio.Reader
 	ring               *sharedMediaRing
+	videoCodec         byte
 	lastSequence       uint64
 	waitingForKeyframe bool
 	closeOnce          sync.Once
@@ -88,23 +90,74 @@ func readExtensionToken() (string, error) {
 	return token, nil
 }
 
-func openMedia(extensionID string) (*mediaStream, error) {
+func openMedia(extensionID, codec string) (*mediaStream, error) {
 	token, err := readExtensionToken()
 	if err != nil {
 		return nil, err
 	}
-	stream, ringErr := openMediaTransport(extensionID, token, true)
+	videoCodec := byte(1)
+	if codec == "h265" {
+		videoCodec = 2
+	}
+	stream, ringErr := openMediaTransport(extensionID, token, codec, true)
 	if ringErr == nil {
+		stream.videoCodec = videoCodec
 		return stream, nil
 	}
-	stream, err = openMediaTransport(extensionID, token, false)
+	stream, err = openMediaTransport(extensionID, token, codec, false)
 	if err != nil {
 		return nil, fmt.Errorf("connect to OneKVM media: %w", err)
 	}
+	stream.videoCodec = videoCodec
 	return stream, nil
 }
 
-func openMediaTransport(extensionID, token string, sharedRing bool) (*mediaStream, error) {
+func probeVideoCodec(extensionID string) (string, error) {
+	token, err := readExtensionToken()
+	if err != nil {
+		return "", err
+	}
+	address := &net.UnixAddr{Name: defaultMediaSocket, Net: "unix"}
+	connection, err := net.DialUnix("unix", nil, address)
+	if err != nil {
+		return "", fmt.Errorf("connect to OneKVM media socket: %w", err)
+	}
+	defer connection.Close()
+	_ = connection.SetDeadline(time.Now().Add(3 * time.Second))
+	encoded, err := json.Marshal(struct {
+		Version         int    `json:"version"`
+		ExtensionID     string `json:"extension_id"`
+		Token           string `json:"token"`
+		Video           string `json:"video"`
+		ClientTransport string `json:"client_transport"`
+	}{
+		Version: 1, ExtensionID: extensionID, Token: token, Video: "info",
+		ClientTransport: "jetkvm-cloud",
+	})
+	if err != nil {
+		return "", err
+	}
+	if _, err := connection.Write(append(encoded, '\n')); err != nil {
+		return "", fmt.Errorf("request OneKVM media info: %w", err)
+	}
+	var header [frameHeaderSize]byte
+	if _, err := io.ReadFull(connection, header[:]); err != nil {
+		return "", fmt.Errorf("read OneKVM media info: %w", err)
+	}
+	if string(header[:4]) != "OKVF" || header[4] != 1 {
+		return "", errors.New("invalid OneKVM media info")
+	}
+	switch header[5] {
+	case 1:
+		return "h264", nil
+	case 2:
+		return "h265", nil
+	default:
+		return "", fmt.Errorf("unsupported OneKVM video codec %d", header[5])
+	}
+}
+
+func openMediaTransport(extensionID, token, codec string, sharedRing bool) (*mediaStream, error) {
 	address := &net.UnixAddr{Name: defaultMediaSocket, Net: "unix"}
 	connection, err := net.DialUnix("unix", nil, address)
 	if err != nil {
@@ -122,7 +175,7 @@ func openMediaTransport(extensionID, token string, sharedRing bool) (*mediaStrea
 		ClientTransport string `json:"client_transport"`
 	}{
 		Version: 1, ExtensionID: extensionID, Token: token, Video: "encoded",
-		Codec: "h264", FPS: 60, ClientTransport: "jetkvm-cloud",
+		Codec: codec, FPS: 60, ClientTransport: "jetkvm-cloud",
 	}
 	if sharedRing {
 		subscription.Transport = sharedRingTransport
@@ -192,7 +245,7 @@ func (s *mediaStream) ReadFrame() (mediaFrame, error) {
 		if s.ring != nil {
 			for {
 				var available bool
-				frame, available, err = s.ring.takeNextFrame()
+				frame, available, err = s.ring.takeNextFrame(s.videoCodec)
 				if err != nil || available {
 					break
 				}
@@ -205,6 +258,10 @@ func (s *mediaStream) ReadFrame() (mediaFrame, error) {
 		}
 		if err != nil {
 			return mediaFrame{}, err
+		}
+		if frame.Codec != s.videoCodec {
+			frame.Release()
+			return mediaFrame{}, fmt.Errorf("unexpected media codec %d", frame.Codec)
 		}
 		if s.lastSequence != 0 && frame.Sequence != s.lastSequence+1 {
 			if !s.waitingForKeyframe {
@@ -285,7 +342,11 @@ func readMediaFrame(reader *bufio.Reader) (mediaFrame, error) {
 	if string(header[:4]) != "OKVF" || header[4] != 1 {
 		return mediaFrame{}, errors.New("invalid OneKVM media frame header")
 	}
-	if header[5] != 1 {
+	if header[5] != 1 && header[5] != 2 {
+		length := int(binary.BigEndian.Uint32(header[32:36]))
+		if length > 0 && length <= maxFrameBytes {
+			_, _ = io.CopyN(io.Discard, reader, int64(length))
+		}
 		return mediaFrame{}, fmt.Errorf("unexpected media codec ID %d", header[5])
 	}
 	length := int(binary.BigEndian.Uint32(header[32:36]))
@@ -306,6 +367,7 @@ func readMediaFrame(reader *bufio.Reader) (mediaFrame, error) {
 		Width:    binary.BigEndian.Uint16(header[28:30]),
 		Height:   binary.BigEndian.Uint16(header[30:32]),
 		Keyframe: header[6] != 0,
+		Codec:    header[5],
 		Payload:  payload,
 	}, nil
 }
@@ -400,7 +462,7 @@ func (r *sharedMediaRing) Close() error {
 	return closeErr
 }
 
-func (r *sharedMediaRing) takeNextFrame() (mediaFrame, bool, error) {
+func (r *sharedMediaRing) takeNextFrame(videoCodec byte) (mediaFrame, bool, error) {
 	for attempt := 0; attempt < 2; attempt++ {
 		selected := -1
 		oldestSequence := ^uint64(0)
@@ -433,9 +495,16 @@ func (r *sharedMediaRing) takeNextFrame() (mediaFrame, bool, error) {
 		height := binary.LittleEndian.Uint16(r.memory[offset+30 : offset+32])
 		codec := r.memory[offset+32]
 		keyframe := r.memory[offset+33] != 0
-		if payloadSize < 1 || payloadSize > r.slotCapacity || codec != 1 || width == 0 || height == 0 {
+		if payloadSize < 1 || payloadSize > r.slotCapacity || width == 0 || height == 0 {
 			atomic.StoreUint32(state, sharedRingStateFree)
 			return mediaFrame{}, false, errors.New("invalid shared media ring frame")
+		}
+		if codec != videoCodec {
+			atomic.StoreUint32(state, sharedRingStateFree)
+			if codec == 1 || codec == 2 {
+				return mediaFrame{}, false, fmt.Errorf("unexpected shared media codec %d", codec)
+			}
+			continue
 		}
 		if duration <= 0 || duration > time.Second {
 			duration = time.Second / 60
@@ -447,6 +516,7 @@ func (r *sharedMediaRing) takeNextFrame() (mediaFrame, bool, error) {
 			Width:    width,
 			Height:   height,
 			Keyframe: keyframe,
+			Codec:    codec,
 			Payload:  r.memory[payloadOffset : payloadOffset+payloadSize],
 			release:  func() { atomic.StoreUint32(state, sharedRingStateFree) },
 		}, true, nil
