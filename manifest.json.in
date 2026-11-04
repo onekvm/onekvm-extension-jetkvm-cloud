@@ -56,7 +56,7 @@
   "settings_schema": {
     "type": "object",
     "additionalProperties": false,
-    "required": ["service_enabled", "endpoint_mode", "custom_api_url", "custom_app_url"],
+    "required": ["service_enabled", "endpoint_mode"],
     "properties": {
       "service_enabled": {
         "type": "boolean", "title": "JetKVM Cloud", "default": true,
