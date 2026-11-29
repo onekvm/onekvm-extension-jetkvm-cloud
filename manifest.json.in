@@ -1,5 +1,5 @@
 {
-  "manifest_version": 1,
+  "manifest_version": 2,
   "id": "cloud-jetkvm",
   "i18n": {
     "default": {
@@ -22,7 +22,7 @@
   "author": "OneKVM",
   "homepage": "https://github.com/onekvm/onekvm-extension-jetkvm-cloud",
   "entrypoint": "bin/onekvm-extension-jetkvm-cloud",
-  "permissions": ["network", "network-info"],
+  "permissions": ["network", "network-info", "storage-transaction-write"],
   "capabilities": ["video.webrtc", "video.encoded", "hid"],
   "default_enabled": false,
   "icon": {"source": "custom", "path": "web/logo.svg"},

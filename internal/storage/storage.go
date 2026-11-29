@@ -64,10 +64,16 @@ func DataDir() (string, error) {
 	if dir == "" {
 		return "", errors.New("ONEKVM_EXTENSION_DATA is not set")
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", fmt.Errorf("create data directory: %w", err)
+	info, err := os.Stat(dir)
+	if err == nil && info.IsDir() && info.Mode().Perm() == 0o700 {
+		return dir, nil
 	}
-	if err := os.Chmod(dir, 0o700); err != nil {
+	if err := withUserdataWrite(dir, func() error {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+		return os.Chmod(dir, 0o700)
+	}); err != nil {
 		return "", fmt.Errorf("secure data directory: %w", err)
 	}
 	return dir, nil
@@ -131,7 +137,8 @@ func SaveCredential(dir string, credential Credential) error {
 func RemoveCredential(dir string) error {
 	fileMu.Lock()
 	defer fileMu.Unlock()
-	err := os.Remove(filepath.Join(dir, credentialFile))
+	path := filepath.Join(dir, credentialFile)
+	err := withUserdataWrite(path, func() error { return os.Remove(path) })
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -158,10 +165,10 @@ func ConsumeAdoption(dir, state string, now time.Time) (Adoption, error) {
 		return Adoption{}, errors.New("invalid adoption state")
 	}
 	if now.After(adoption.Expires) {
-		_ = os.Remove(path)
+		_ = withUserdataWrite(path, func() error { return os.Remove(path) })
 		return Adoption{}, errors.New("adoption state expired")
 	}
-	if err := os.Remove(path); err != nil {
+	if err := withUserdataWrite(path, func() error { return os.Remove(path) }); err != nil {
 		return Adoption{}, fmt.Errorf("consume adoption state: %w", err)
 	}
 	return adoption, nil
@@ -171,14 +178,14 @@ func SaveStatus(dir string, status Status) error {
 	fileMu.Lock()
 	defer fileMu.Unlock()
 	status.UpdatedAt = time.Now().UTC()
-	return writeJSONAtomic(filepath.Join(dir, statusFile), status, 0o600)
+	return writeJSONAtomic(filepath.Join(statusDir(dir), statusFile), status, 0o600)
 }
 
 func LoadStatus(dir string) (Status, error) {
 	fileMu.Lock()
 	defer fileMu.Unlock()
 	var status Status
-	if err := readJSON(filepath.Join(dir, statusFile), &status); err != nil {
+	if err := readJSON(filepath.Join(statusDir(dir), statusFile), &status); err != nil {
 		return Status{}, err
 	}
 	return status, nil
@@ -201,6 +208,10 @@ func writeJSONAtomic(path string, value any, mode os.FileMode) error {
 		return err
 	}
 	data = append(data, '\n')
+	return withUserdataWrite(path, func() error { return replaceFile(path, data, mode) })
+}
+
+func replaceFile(path string, data []byte, mode os.FileMode) error {
 	dir := filepath.Dir(path)
 	temporary, err := os.CreateTemp(dir, ".onekvm-tmp-")
 	if err != nil {
@@ -223,8 +234,5 @@ func writeJSONAtomic(path string, value any, mode os.FileMode) error {
 	if err := temporary.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(temporaryPath, path); err != nil {
-		return err
-	}
-	return os.Chmod(path, mode)
+	return os.Rename(temporaryPath, path)
 }

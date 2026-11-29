@@ -8,6 +8,9 @@ PR = "r3"
 
 GO_IMPORT = "github.com/onekvm/onekvm-extension-jetkvm-cloud"
 GO_INSTALL = "${GO_IMPORT}/cmd/onekvm-extension-jetkvm-cloud"
+ONEKVM_EXTENSION_SOURCE ?= "${S}/src/${GO_IMPORT}"
+ONEKVM_EXTENSION_SOURCE_REV ?= "${ONEKVM_COMPONENT_SRCREV}"
+do_compile[vardeps] += "ONEKVM_EXTENSION_SOURCE_REV"
 
 ONEKVM_COMPONENT_GIT_URI ??= "git://github.com/onekvm/onekvm-extension-jetkvm-cloud.git;protocol=https;branch=main"
 ONEKVM_COMPONENT_SRCREV ??= ""
@@ -40,7 +43,7 @@ export GOTOOLCHAIN
 
 ONEKVM_EXTENSION_ID = "cloud-jetkvm"
 ONEKVM_EXTENSION_API_VERSION = "2"
-ONEKVM_EXTENSION_MANIFEST_TEMPLATE = "${S}/src/${GO_IMPORT}/manifest.json.in"
+ONEKVM_EXTENSION_MANIFEST_TEMPLATE = "${ONEKVM_EXTENSION_SOURCE}/manifest.json.in"
 RDEPENDS:${PN} += "onekvm-core (>= 0.1.0-r1)"
 
 do_configure() {
@@ -52,22 +55,14 @@ do_configure() {
 }
 
 do_compile() {
-    module_source=${S}/src/${GO_IMPORT}
-    if [ -f ${S}/go.mod ]; then
-        module_source=${S}
-    fi
     install -d ${B}/bin
-    cd "$module_source"
+    cd "${ONEKVM_EXTENSION_SOURCE}"
     ${GO} build ${GOBUILDFLAGS} -o ${B}/bin/onekvm-extension-jetkvm-cloud ./cmd/onekvm-extension-jetkvm-cloud
 }
 do_compile[dirs] = "${B}"
 
 do_install() {
-    module_source=${S}/src/${GO_IMPORT}
-    if [ -f ${S}/go.mod ]; then
-        module_source=${S}
-    fi
-    oe_runmake -C "$module_source" install \
+    oe_runmake -C "${ONEKVM_EXTENSION_SOURCE}" install \
         BINARY=${B}/bin/onekvm-extension-jetkvm-cloud \
         DESTDIR=${D} PREFIX=${ONEKVM_EXTENSION_ROOT} \
         VERSION=${PV} ARCH=${TARGET_ARCH}
