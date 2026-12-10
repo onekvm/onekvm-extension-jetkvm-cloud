@@ -44,7 +44,7 @@ export GOTOOLCHAIN
 ONEKVM_EXTENSION_ID = "cloud-jetkvm"
 ONEKVM_EXTENSION_API_VERSION = "2"
 ONEKVM_EXTENSION_MANIFEST_TEMPLATE = "${ONEKVM_EXTENSION_SOURCE}/manifest.json.in"
-RDEPENDS:${PN} += "onekvm-core (>= 0.1.0-r1)"
+RDEPENDS:${PN} += "onekvm-core (>= 0.1.0-r1) onekvm-extension-dedicated-account onekvm-extension-dedicated-ipc"
 
 do_configure() {
     update_source=${GO_UPDATE_SOURCE}
